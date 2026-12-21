@@ -1,0 +1,43 @@
+<svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="fertyTopWingFav" x1="100%" y1="0%" x2="0%" y2="85%">
+      <stop offset="0%" stopColor="#39D6D0" />
+      <stop offset="40%" stopColor="#14B5D6" />
+      <stop offset="75%" stopColor="#0B79D0" />
+      <stop offset="100%" stopColor="#0B1730" />
+    </linearGradient>
+    <linearGradient id="fertyMidFoldFav" x1="10%" y1="10%" x2="100%" y2="90%">
+      <stop offset="0%" stopColor="#0B1730" />
+      <stop offset="45%" stopColor="#0E58B6" />
+      <stop offset="100%" stopColor="#39D6D0" />
+    </linearGradient>
+    <linearGradient id="fertyStemFav" x1="0%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stopColor="#071838" />
+      <stop offset="35%" stopColor="#0A4FA8" />
+      <stop offset="70%" stopColor="#12C7E5" />
+      <stop offset="100%" stopColor="#39D6D0" />
+    </linearGradient>
+    <linearGradient id="fertyShadowFav" x1="30%" y1="30%" x2="70%" y2="70%">
+      <stop offset="0%" stopColor="#040D1E" stopOpacity="0.85" />
+      <stop offset="100%" stopColor="#0B1730" stopOpacity="0" />
+    </linearGradient>
+  </defs>
+
+  <!-- Background rounded squircle in official Bleu nuit #0B1730 -->
+  <rect width="200" height="200" rx="46" fill="#0B1730"/>
+
+  <!-- Upper Wing -->
+  <path d="M 68,92 C 72,70 85,42 115,30 C 134,22 158,20 166,22 C 168,26 156,42 136,54 C 114,68 92,79 72,90 Z" fill="url(#fertyTopWingFav)"/>
+
+  <!-- Mid Fold -->
+  <path d="M 72,86 C 78,82 92,76 112,72 C 128,69 146,67 154,74 C 152,80 138,98 116,108 C 96,117 80,118 72,118 Z" fill="url(#fertyMidFoldFav)"/>
+
+  <!-- Shadow Crease -->
+  <path d="M 68,90 C 74,84 84,80 98,78 C 86,88 78,98 72,112 Z" fill="url(#fertyShadowFav)"/>
+
+  <!-- Main Stem and Curving Tail -->
+  <path d="M 68,48 C 76,40 88,38 98,40 C 82,52 70,68 66,90 C 62,112 64,136 78,148 C 88,156 100,154 104,142 C 106,128 100,118 92,108 C 98,114 102,126 98,138 C 94,146 86,148 80,144 C 70,136 68,118 72,98 C 74,88 72,66 68,48 Z" fill="url(#fertyStemFav)"/>
+
+  <!-- Left accent feather in pure turquoise #39D6D0 -->
+  <path d="M 68,48 C 60,62 58,82 62,104 C 66,126 74,142 86,148 C 80,152 70,148 64,136 C 56,120 56,92 62,68 C 64,60 66,54 68,48 Z" fill="#39D6D0" opacity="0.95"/>
+</svg>

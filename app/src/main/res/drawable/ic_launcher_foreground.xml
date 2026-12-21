@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Top Branch of F -->
+    <path
+        android:fillColor="#39D6D0"
+        android:pathData="M38,50 C40,38 48,24 64,18 C74,14 86,13 90,14 C91,16 85,24 74,30 C62,38 50,44 40,50 Z" />
+    <!-- Middle Fold of F -->
+    <path
+        android:fillColor="#14B5D6"
+        android:pathData="M40,47 C44,45 51,41 62,39 C70,37 80,36 84,40 C83,44 75,53 63,59 C52,64 44,65 40,65 Z" />
+    <!-- Main stem of F -->
+    <path
+        android:fillColor="#39D6D0"
+        android:pathData="M38,26 C42,22 48,21 54,22 C45,28 39,37 36,49 C34,61 35,74 43,80 C48,84 54,83 56,77 C57,70 54,64 50,59 C53,62 55,68 53,75 C51,79 47,80 44,78 C38,74 37,64 39,53 C40,48 39,36 38,26 Z" />
+</vector>

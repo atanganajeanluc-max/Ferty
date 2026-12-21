@@ -1,0 +1,93 @@
+{
+  "id": "/",
+  "name": "FERTY - Le commerce, en toute simplicité",
+  "short_name": "FERTY POS",
+  "description": "Application de gestion commerciale et caisse POS hors-ligne pour commerces au Cameroun et en Afrique. Suivi des stocks, ventes, dettes clients et trésorerie sans complexité.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0B1730",
+  "theme_color": "#0B1730",
+  "lang": "fr-FR",
+  "dir": "ltr",
+  "categories": [
+    "business",
+    "finance",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshot-mobile.jpg",
+      "sizes": "768x1376",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Interface Caisse POS et Gestion Commerciale FERTY sur smartphone"
+    },
+    {
+      "src": "/screenshot-desktop.jpg",
+      "sizes": "1280x720",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Tableau de bord FERTY et gestion sur grand écran et tablette"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Caisse POS",
+      "short_name": "Caisse",
+      "description": "Accéder directement au terminal de vente",
+      "url": "/?view=pos",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Gestion des Stocks",
+      "short_name": "Stocks",
+      "description": "Consulter les stocks et alertes",
+      "url": "/?view=stocks",
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ],
+  "prefer_related_applications": false
+}

@@ -1,0 +1,6 @@
+{
+  "name": "FERTY POS & SaaS Cameroun",
+  "description": "Application de gestion commerciale, caisse POS offline-first et facturation multi-boutiques pour le Cameroun avec synchronisation sécurisée et licences asymétriques Ed25519.",
+  "permissions": [],
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
