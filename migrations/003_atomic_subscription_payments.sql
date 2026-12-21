@@ -23,8 +23,8 @@ BEGIN
   IF COALESCE(BTRIM(p_transaction_reference), '') = ''
      OR COALESCE(BTRIM(p_tenant_id), '') = ''
      OR COALESCE(BTRIM(p_phone_number), '') = ''
-     OR p_plan_id NOT IN ('START', 'BUSINESS', 'PRO')
-     OR p_operator NOT IN ('MTN_MOMO', 'ORANGE_MONEY')
+     OR COALESCE(p_plan_id, '') NOT IN ('START', 'BUSINESS', 'PRO')
+     OR COALESCE(p_operator, '') NOT IN ('MTN_MOMO', 'ORANGE_MONEY')
      OR p_amount_fcfa IS NULL OR p_amount_fcfa <= 0 THEN
     RAISE EXCEPTION 'Invalid payment confirmation payload';
   END IF;
@@ -50,7 +50,7 @@ BEGIN
     current_period_expires_at, explicit_auto_renew_consent,
     last_payment_reference, last_payment_operator, created_at, updated_at
   ) VALUES (
-    'sub-' || p_tenant_id, p_tenant_id, p_plan_id, 'ACTIVE', NOW(), NULL,
+    'sub-' || SUBSTRING(MD5(p_tenant_id) FROM 1 FOR 48), p_tenant_id, p_plan_id, 'ACTIVE', NOW(), NULL,
     NOW() + INTERVAL '30 days', FALSE,
     p_transaction_reference, p_operator, NOW(), NOW()
   )
@@ -105,6 +105,9 @@ BEGIN
   IF v_payment.tenant_id <> p_tenant_id OR v_payment.plan_id <> p_plan_id THEN
     RAISE EXCEPTION 'Payment tenant or plan mismatch';
   END IF;
+  IF COALESCE(BTRIM(p_verified_by), '') = '' THEN
+    RAISE EXCEPTION 'Verifier identity is required';
+  END IF;
 
   UPDATE public.payment_transactions
   SET status = 'CONFIRMED', verified_by = p_verified_by, verified_at = NOW()
@@ -115,7 +118,7 @@ BEGIN
     current_period_expires_at, explicit_auto_renew_consent,
     last_payment_reference, last_payment_operator, created_at, updated_at
   ) VALUES (
-    'sub-' || p_tenant_id, p_tenant_id, p_plan_id, 'ACTIVE', NOW(), NULL,
+    'sub-' || SUBSTRING(MD5(p_tenant_id) FROM 1 FOR 48), p_tenant_id, p_plan_id, 'ACTIVE', NOW(), NULL,
     NOW() + INTERVAL '30 days', FALSE,
     p_transaction_reference, 'MANUAL_ADMIN', NOW(), NOW()
   )
