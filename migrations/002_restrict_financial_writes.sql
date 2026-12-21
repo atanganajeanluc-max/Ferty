@@ -1,0 +1,23 @@
+-- Seul le propriétaire peut modifier ou supprimer les écritures financières
+BEGIN;
+DROP POLICY IF EXISTS sales_all_boutique ON public.sales;
+CREATE POLICY sales_select ON public.sales FOR SELECT TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id));
+CREATE POLICY sales_insert ON public.sales FOR INSERT TO authenticated WITH CHECK (public.ferty_can_access_boutique(boutique_id, tenant_id));
+CREATE POLICY sales_update_owner ON public.sales FOR UPDATE TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER') WITH CHECK (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER');
+CREATE POLICY sales_delete_owner ON public.sales FOR DELETE TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER');
+DROP POLICY IF EXISTS sale_items_all_boutique ON public.sale_items;
+CREATE POLICY sale_items_select ON public.sale_items FOR SELECT TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id));
+CREATE POLICY sale_items_insert ON public.sale_items FOR INSERT TO authenticated WITH CHECK (public.ferty_can_access_boutique(boutique_id, tenant_id));
+CREATE POLICY sale_items_update_owner ON public.sale_items FOR UPDATE TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER') WITH CHECK (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER');
+CREATE POLICY sale_items_delete_owner ON public.sale_items FOR DELETE TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER');
+DROP POLICY IF EXISTS debt_payments_all_boutique ON public.debt_payments;
+CREATE POLICY debt_payments_select ON public.debt_payments FOR SELECT TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id));
+CREATE POLICY debt_payments_insert ON public.debt_payments FOR INSERT TO authenticated WITH CHECK (public.ferty_can_access_boutique(boutique_id, tenant_id));
+CREATE POLICY debt_payments_update_owner ON public.debt_payments FOR UPDATE TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER') WITH CHECK (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER');
+CREATE POLICY debt_payments_delete_owner ON public.debt_payments FOR DELETE TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER');
+DROP POLICY IF EXISTS expenses_all_boutique ON public.expenses;
+CREATE POLICY expenses_select ON public.expenses FOR SELECT TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id));
+CREATE POLICY expenses_insert ON public.expenses FOR INSERT TO authenticated WITH CHECK (public.ferty_can_access_boutique(boutique_id, tenant_id));
+CREATE POLICY expenses_update_owner ON public.expenses FOR UPDATE TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER') WITH CHECK (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER');
+CREATE POLICY expenses_delete_owner ON public.expenses FOR DELETE TO authenticated USING (public.ferty_can_access_boutique(boutique_id, tenant_id) AND public.ferty_current_role() = 'OWNER');
+COMMIT;

@@ -849,7 +849,46 @@ app.post('/api/license/issue', authenticate, async (req, res) => {
 // 3. Paiements Mobile Money Cameroun
 const processedPaymentRefs = new Set<string>();
 
-app.post('/api/subscription/confirm', (req, res) => {
+// Activation persistée : transaction (anti-rejeu par référence unique) puis abonnement
+async function activateSubscriptionInSupabase(p: {
+  tenantId: string; planId: PlanId; reference: string; operator: string;
+  amountFCFA: number; phone: string; verifiedBy: string;
+}): Promise<{ ok: boolean; status: number; error?: string }> {
+  const db = getSupabaseAdmin();
+  const now = new Date();
+  const { data: existing, error: readErr } = await db.from('payment_transactions')
+    .select('id, status, tenant_id').eq('transaction_reference', p.reference).maybeSingle();
+  if (readErr) return { ok: false, status: 503, error: 'Lecture du paiement impossible.' };
+  if (existing && (existing.status === 'REJECTED' || existing.tenant_id !== p.tenantId)) {
+    return { ok: false, status: 409, error: 'Référence déjà utilisée ou rejetée.' };
+  }
+  const { data: sub } = await db.from('subscriptions')
+    .select('last_payment_reference').eq('tenant_id', p.tenantId).maybeSingle();
+  if (!sub) return { ok: false, status: 404, error: 'Abonnement introuvable.' };
+  if (existing?.status === 'CONFIRMED' && sub.last_payment_reference === p.reference) {
+    return { ok: false, status: 409, error: 'Transaction déjà traitée.' };
+  }
+  const tx = {
+    tenant_id: p.tenantId, plan_id: p.planId, operator: p.operator,
+    transaction_reference: p.reference, phone_number: p.phone,
+    amount_fcfa: p.amountFCFA, currency: 'XAF', status: 'CONFIRMED',
+    verified_by: p.verifiedBy, verified_at: now.toISOString()
+  };
+  const { error: txErr } = existing
+    ? await db.from('payment_transactions').update(tx).eq('id', existing.id)
+    : await db.from('payment_transactions').insert({ id: crypto.randomUUID(), ...tx });
+  if (txErr) return { ok: false, status: 409, error: 'Enregistrement du paiement refusé.' };
+  const { error: subErr } = await db.from('subscriptions').update({
+    plan_id: p.planId, status: 'ACTIVE',
+    current_period_expires_at: new Date(now.getTime() + 30 * 86400000).toISOString(),
+    last_payment_reference: p.reference, last_payment_operator: p.operator,
+    updated_at: now.toISOString()
+  }).eq('tenant_id', p.tenantId);
+  if (subErr) return { ok: false, status: 500, error: 'Abonnement non activé. Relancez la validation.' };
+  return { ok: true, status: 200 };
+}
+
+app.post('/api/subscription/confirm', async (req, res) => {
   const { transactionReference, operator, amountFCFA, currency, planId, tenantId } = req.body;
   const signatureHeader = req.headers['x-signature-sha256'] as string;
 
@@ -904,6 +943,16 @@ app.post('/api/subscription/confirm', (req, res) => {
     });
   }
 
+  if (isSupabaseServerConfigured()) {
+    const result = await activateSubscriptionInSupabase({
+      tenantId: String(tenantId || ''), planId: planId as PlanId,
+      reference: String(transactionReference), operator: String(operator || ''),
+      amountFCFA: Number(amountFCFA), phone: String(req.body.phoneNumber || 'non renseigné'),
+      verifiedBy: 'WEBHOOK'
+    });
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+  }
+
   processedPaymentRefs.add(transactionReference);
 
   // Mise à jour de l'abonnement (hors production uniquement si store de test)
@@ -931,7 +980,7 @@ app.post('/api/subscription/confirm', (req, res) => {
 });
 
 // Validation manuelle par un administrateur autorisé
-app.post('/api/admin/payments/:id/verify', authenticate, (req, res) => {
+app.post('/api/admin/payments/:id/verify', authenticate, async (req, res) => {
   const session = (req as any).user as Session;
   if (session.role !== 'FERTY_ADMIN') {
     return res.status(403).json({ error: 'Action réservée aux administrateurs de la plateforme.' });
@@ -948,6 +997,17 @@ app.post('/api/admin/payments/:id/verify', authenticate, (req, res) => {
     return res.status(503).json({
       error: 'Base de données Supabase indisponible en production. Aucune écriture locale autorisée.'
     });
+  }
+
+  if (isSupabaseServerConfigured()) {
+    const plan = FERTY_PLANS[planId as PlanId];
+    if (!tenantId || !plan) return res.status(400).json({ error: 'tenantId et planId valides requis.' });
+    const result = await activateSubscriptionInSupabase({
+      tenantId: String(tenantId), planId: planId as PlanId, reference: String(txRef),
+      operator: 'MANUAL_ADMIN', amountFCFA: plan.priceMonthlyFCFA,
+      phone: String(req.body.phoneNumber || 'non renseigné'), verifiedBy: session.username
+    });
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
   }
 
   processedPaymentRefs.add(txRef);
