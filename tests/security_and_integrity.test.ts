@@ -267,6 +267,7 @@ assert(entityMigration.includes('pg_advisory_xact_lock') && entityMigration.incl
 assert(entityMigration.includes("p_action,'') NOT IN ('CREATE','UPDATE')"), '39. Les actions non prises en charge, notamment DELETE, sont refusées explicitement');
 assert(entityMigration.includes('v_log.action<>p_action'), '40. Une réutilisation d’identifiant avec une action différente est rejetée');
 assert(entityMigration.includes("p_action='CREATE' AND v_existing") && entityMigration.includes("p_action='UPDATE' AND NOT v_existing"), '41. CREATE et UPDATE respectent réellement l’existence de la ressource');
+assert(entityMigration.includes('Debt payments are immutable'), '43. Un règlement de dette existant ne peut pas être modifié sans contrepassation');
 
 
 console.log('\n================================================================');
