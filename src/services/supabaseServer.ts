@@ -749,7 +749,7 @@ export async function syncBatchOperationsInSupabase(
 
     // Cashiers may submit new sales only. Product, customer, stock, expense,
     // settings and other administrative mutations require an owner/admin.
-    if (session.role === 'CASHIER' && op.entityType !== 'SALE') {
+    if (session.role === 'CASHIER' && !['SALE', 'DEBT_PAYMENT'].includes(op.entityType)) {
       results.push({ id: opId, status: 'FAILED', error: 'Droit insuffisant : cette opération est réservée au propriétaire.' });
       continue;
     }
@@ -843,6 +843,10 @@ export async function syncBatchOperationsInSupabase(
             );
             if (itemCheck.forbidden) {
               itemOwnershipError = 'Accès inter-boutique refusé sur une ligne de vente.';
+              break;
+            }
+            if (session.role === 'CASHIER' && itemCheck.exists) {
+              itemOwnershipError = 'Un caissier ne peut pas modifier une ligne de vente déjà enregistrée.';
               break;
             }
 
@@ -1054,6 +1058,10 @@ export async function syncBatchOperationsInSupabase(
         );
         if (dpCheck.forbidden) {
           results.push({ id: opId, status: 'FAILED', error: 'Accès inter-boutique refusé sur ce paiement de dette.' });
+          continue;
+        }
+        if (session.role === 'CASHIER' && dpCheck.exists) {
+          results.push({ id: opId, status: 'FAILED', error: 'Un caissier ne peut pas modifier un paiement de dette déjà enregistré.' });
           continue;
         }
 
