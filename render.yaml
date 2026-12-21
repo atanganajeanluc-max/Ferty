@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: ferty
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: ALLOWED_ORIGINS, sync: false }
+      - { key: APP_URL, sync: false }
+      - { key: FERTY_ED25519_PRIVATE_KEY, sync: false }
+      - { key: MOMO_WEBHOOK_SECRET, sync: false }
+      - { key: FERTY_ADMIN_PASSWORD, sync: false }
+      - { key: FERTY_AUTH_PEPPER, sync: false }
+      - { key: SUPABASE_URL, sync: false }
+      - { key: SUPABASE_ANON_KEY, sync: false }
+      - { key: SUPABASE_SERVICE_ROLE_KEY, sync: false }
+      - { key: VITE_SUPABASE_URL, sync: false }
+      - { key: VITE_SUPABASE_ANON_KEY, sync: false }

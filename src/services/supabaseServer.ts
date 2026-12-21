@@ -83,7 +83,7 @@ export function isValidPinFormat(pin: string): boolean {
  * et du PIN choisi par l'utilisateur (aucun PIN en clair n'est jamais stocké).
  */
 export function deriveSupabaseAuthPassword(userId: string, pin: string): string {
-  const pepper = getSupabaseServiceRoleKey() || process.env.FERTY_AUTH_PEPPER || '';
+  const pepper = process.env.FERTY_AUTH_PEPPER || getSupabaseServiceRoleKey();
   if (!pepper) {
     throw new Error('Secret serveur manquant pour la dérivation Auth.');
   }
