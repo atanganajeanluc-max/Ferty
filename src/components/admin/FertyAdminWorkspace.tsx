@@ -1,3 +1,4 @@
+import { AdminPayments } from './AdminPayments';
 import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
@@ -1587,6 +1588,7 @@ export const FertyAdminWorkspace: React.FC<FertyAdminWorkspaceProps> = ({
         {/* ========================================================= */}
         {activeTab === 'payments' && (
           <div className="space-y-4 animate-fadeIn">
+            <AdminPayments token={adminToken} />
             <div>
               <h2 className="text-base font-black text-white">Historique des Transactions Mobile Money (Cameroun)</h2>
               <p className="text-xs text-slate-400">

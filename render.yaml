@@ -19,3 +19,5 @@ services:
       - { key: SUPABASE_SERVICE_ROLE_KEY, sync: false }
       - { key: VITE_SUPABASE_URL, sync: false }
       - { key: VITE_SUPABASE_ANON_KEY, sync: false }
+      - { key: VITE_FERTY_MOMO_NUMBER, sync: false }
+      - { key: VITE_FERTY_OM_NUMBER, sync: false }

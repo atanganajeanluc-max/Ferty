@@ -979,6 +979,46 @@ app.post('/api/subscription/confirm', async (req, res) => {
   });
 });
 
+// Paiement manuel : déclaration par le propriétaire, validation par l'administrateur
+app.post('/api/payments/declare', authenticate, async (req, res) => {
+  const session = (req as any).user as Session;
+  const { planId, operator, reference, phone } = req.body || {};
+  const plan = FERTY_PLANS[planId as PlanId];
+  const ref = String(reference || '').trim();
+  if (session.role !== 'OWNER') return res.status(403).json({ error: 'Seul le propriétaire peut payer.' });
+  if (!plan || !['MTN_MOMO', 'ORANGE_MONEY'].includes(operator) || !/^[A-Za-z0-9._-]{6,64}$/.test(ref) || !String(phone || '').trim()) {
+    return res.status(400).json({ error: 'Vérifiez le numéro et la référence.' });
+  }
+  if (!isSupabaseServerConfigured()) return res.status(503).json({ error: 'Service indisponible.' });
+  const { error } = await getSupabaseAdmin().from('payment_transactions').insert({
+    id: crypto.randomUUID(), tenant_id: session.tenantId, plan_id: planId, operator,
+    transaction_reference: ref, phone_number: String(phone).trim().slice(0, 32),
+    amount_fcfa: plan.priceMonthlyFCFA, currency: 'XAF', status: 'PENDING_VERIFICATION'
+  });
+  if (error) return res.status(409).json({ error: 'Référence déjà envoyée ou refusée.' });
+  res.status(201).json({ success: true });
+});
+
+app.get('/api/admin/payments/pending', authenticate, async (req, res) => {
+  if ((req as any).user.role !== 'FERTY_ADMIN') return res.status(403).json({ error: 'Accès refusé.' });
+  if (!isSupabaseServerConfigured()) return res.status(503).json({ error: 'Service indisponible.' });
+  const { data, error } = await getSupabaseAdmin().from('payment_transactions')
+    .select('*').eq('status', 'PENDING_VERIFICATION').order('created_at');
+  if (error) return res.status(500).json({ error: 'Lecture impossible.' });
+  res.json({ payments: data });
+});
+
+app.post('/api/admin/payments/:id/reject', authenticate, async (req, res) => {
+  const session = (req as any).user as Session;
+  if (session.role !== 'FERTY_ADMIN') return res.status(403).json({ error: 'Accès refusé.' });
+  if (!isSupabaseServerConfigured()) return res.status(503).json({ error: 'Service indisponible.' });
+  const { error } = await getSupabaseAdmin().from('payment_transactions')
+    .update({ status: 'REJECTED', verified_by: session.username, verified_at: new Date().toISOString() })
+    .eq('transaction_reference', req.params.id).eq('status', 'PENDING_VERIFICATION');
+  if (error) return res.status(500).json({ error: 'Rejet impossible.' });
+  res.json({ success: true });
+});
+
 // Validation manuelle par un administrateur autorisé
 app.post('/api/admin/payments/:id/verify', authenticate, async (req, res) => {
   const session = (req as any).user as Session;
