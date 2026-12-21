@@ -904,6 +904,16 @@ app.post('/api/subscription/confirm', (req, res) => {
     });
   }
 
+  // Fail closed: until the provider callback is persisted atomically in
+  // payment_transactions + subscriptions, never acknowledge an ACTIVE plan.
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(503).json({
+      success: false,
+      status: 'PENDING_VERIFICATION',
+      error: 'Activation automatique temporairement suspendue : la persistance transactionnelle du paiement doit être déployée.'
+    });
+  }
+
   processedPaymentRefs.add(transactionReference);
 
   // Mise à jour de l'abonnement (hors production uniquement si store de test)
@@ -947,6 +957,16 @@ app.post('/api/admin/payments/:id/verify', authenticate, (req, res) => {
   if (process.env.NODE_ENV === 'production' && !isSupabaseServerConfigured()) {
     return res.status(503).json({
       error: 'Base de données Supabase indisponible en production. Aucune écriture locale autorisée.'
+    });
+  }
+
+  // Manual verification must not claim success until both the payment row
+  // and subscription update are committed in the database transactionally.
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(503).json({
+      success: false,
+      status: 'PENDING_VERIFICATION',
+      error: 'Validation manuelle suspendue : la persistance transactionnelle doit être déployée.'
     });
   }
 

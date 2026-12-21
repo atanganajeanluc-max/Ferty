@@ -747,6 +747,13 @@ export async function syncBatchOperationsInSupabase(
     const opId = String(op.id);
     const targetBoutiqueId = String(op.payload.boutiqueId || session.boutiqueId);
 
+    // Cashiers may submit new sales only. Product, customer, stock, expense,
+    // settings and other administrative mutations require an owner/admin.
+    if (session.role === 'CASHIER' && op.entityType !== 'SALE') {
+      results.push({ id: opId, status: 'FAILED', error: 'Droit insuffisant : cette opération est réservée au propriétaire.' });
+      continue;
+    }
+
     if (!isBoutiqueAllowed(targetBoutiqueId)) {
       results.push({ id: opId, status: 'FAILED', error: 'Accès boutique interdit.' });
       continue;
@@ -794,6 +801,10 @@ export async function syncBatchOperationsInSupabase(
         );
         if (saleCheck.forbidden) {
           results.push({ id: opId, status: 'FAILED', error: 'Accès inter-boutique refusé sur cette vente.' });
+          continue;
+        }
+        if (session.role === 'CASHIER' && saleCheck.exists) {
+          results.push({ id: opId, status: 'FAILED', error: 'Un caissier ne peut pas modifier une vente déjà synchronisée.' });
           continue;
         }
 
