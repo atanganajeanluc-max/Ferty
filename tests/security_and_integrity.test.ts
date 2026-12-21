@@ -265,6 +265,7 @@ assert(syncSource.includes("rpc('ferty_sync_entity_atomic'"), '37. Les cinq autr
 assert(entityMigration.includes('pg_advisory_xact_lock') && entityMigration.includes('offline_sync_log'), '38. Les opérations hors vente verrouillent et journalisent dans la même transaction');
 assert(entityMigration.includes("p_action,'') NOT IN ('CREATE','UPDATE')"), '39. Les actions non prises en charge, notamment DELETE, sont refusées explicitement');
 assert(entityMigration.includes('v_log.action<>p_action'), '40. Une réutilisation d’identifiant avec une action différente est rejetée');
+assert(entityMigration.includes("p_action='CREATE' AND v_existing") && entityMigration.includes("p_action='UPDATE' AND NOT v_existing"), '41. CREATE et UPDATE respectent réellement l’existence de la ressource');
 
 
 console.log('\n================================================================');
