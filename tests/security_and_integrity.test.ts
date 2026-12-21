@@ -250,6 +250,7 @@ assert(canAccessWorkspace('OWNER', 'ADMIN') === false, '31. Le propriétaire d�
 
 // 8. Régressions statiques sur les chemins transactionnels de production
 console.log('\n--- BLOC 8 : Transactions PostgreSQL & Synchronisation Offline ---');
+const entityMigration = fs.readFileSync(path.resolve(process.cwd(), 'migrations/005_atomic_offline_entities.sql'), 'utf8');
 const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
 const syncSource = fs.readFileSync(path.resolve(process.cwd(), 'src/services/supabaseServer.ts'), 'utf8');
 const paymentMigration = fs.readFileSync(path.resolve(process.cwd(), 'migrations/003_atomic_subscription_payments.sql'), 'utf8');
@@ -260,6 +261,12 @@ assert(syncSource.includes("rpc('ferty_sync_sale_atomic'"), '34. La synchronisat
 assert(saleMigration.includes('pg_advisory_xact_lock') && saleMigration.includes('offline_sync_log'), '35. Le RPC vente sérialise les identifiants et persiste le journal dans la transaction');
 assert(saleMigration.includes('SECURITY DEFINER') && saleMigration.includes('FOR UPDATE'), '36. Le RPC vente verrouille les enregistrements sensibles dans un contexte serveur restreint');
 
+assert(syncSource.includes("rpc('ferty_sync_entity_atomic'"), '37. Les cinq autres entités passent par une RPC atomique');
+assert(entityMigration.includes('pg_advisory_xact_lock') && entityMigration.includes('offline_sync_log'), '38. Les opérations hors vente verrouillent et journalisent dans la même transaction');
+assert(entityMigration.includes("p_action,'') NOT IN ('CREATE','UPDATE')"), '39. Les actions non prises en charge, notamment DELETE, sont refusées explicitement');
+assert(entityMigration.includes('v_log.action<>p_action'), '40. Une réutilisation d’identifiant avec une action différente est rejetée');
+
+
 console.log('\n================================================================');
 console.log(`RÉSULTAT DES TESTS : ${passed} RÉUSSIS, ${failed} ÉCHECS`);
 console.log('================================================================');
@@ -267,3 +274,4 @@ console.log('================================================================');
 if (failed > 0) {
   process.exit(1);
 }
+
