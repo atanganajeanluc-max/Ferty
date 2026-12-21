@@ -759,24 +759,27 @@ export async function syncBatchOperationsInSupabase(
       continue;
     }
 
-    // Idempotence durable via offline_sync_log
-    const { data: existingLog } = await supabaseAdmin
+    // Idempotence durable via offline_sync_log. Never acknowledge a reused
+    // operation ID with a different payload, and fail closed on lookup errors.
+    const incomingPayloadHash = crypto.createHash('sha256').update(JSON.stringify(op.payload)).digest('hex');
+    const { data: existingLog, error: existingLogError } = await supabaseAdmin
       .from('offline_sync_log')
-      .select('id, tenant_id, boutique_id, success')
+      .select('id, tenant_id, boutique_id, success, payload_hash')
       .eq('operation_id', opId)
       .maybeSingle();
+    if (existingLogError) throw new Error(`Impossible de vérifier l'idempotence: ${existingLogError.message}`);
 
     if (existingLog) {
       if (existingLog.tenant_id !== session.tenantId || existingLog.boutique_id !== targetBoutiqueId) {
         results.push({ id: opId, status: 'FAILED', error: 'Conflit identifiant opération inter-boutique.' });
-      } else if (existingLog.success) {
-        results.push({ id: opId, status: 'SYNCED' });
+        continue;
       }
-      if (
-        existingLog.tenant_id !== session.tenantId ||
-        existingLog.boutique_id !== targetBoutiqueId ||
-        existingLog.success
-      ) {
+      if (existingLog.payload_hash !== incomingPayloadHash) {
+        results.push({ id: opId, status: 'FAILED', error: 'Identifiant opération déjà utilisé avec un contenu différent.' });
+        continue;
+      }
+      if (existingLog.success) {
+        results.push({ id: opId, status: 'SYNCED' });
         continue;
       }
     }
