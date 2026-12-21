@@ -885,11 +885,8 @@ export async function syncBatchOperationsInSupabase(
         const computedBalanceDue = Math.round(
           Number(s.balanceDue ?? (s.paymentMethod === 'CREDIT' ? s.finalTotal || 0 : 0))
         );
-
-        const { error: saleErr } = await supabaseAdmin.from('sales').upsert({
+        const saleRow = {
           id: saleId,
-          tenant_id: session.tenantId,
-          boutique_id: targetBoutiqueId,
           sale_number: String(s.saleNumber || saleId),
           customer_id: customerId,
           customer_name: s.customerName || s.customer?.name || 'Client comptoir',
@@ -909,60 +906,34 @@ export async function syncBatchOperationsInSupabase(
           cashier_role: s.cashierRole || null,
           offline_created: Boolean(s.offlineCreated),
           local_confirmed_at: s.localConfirmedAt ? new Date(s.localConfirmedAt).toISOString() : nowIso,
-          sync_status: 'SYNCED',
-          synced_at: nowIso,
           created_at: s.createdAt ? new Date(s.createdAt).toISOString() : nowIso
+        };
+        const itemRows = (Array.isArray(s.items) ? s.items : []).map((it: any, idx: number) => ({
+          id: String(it.id || `${saleId}-it-${idx + 1}`),
+          product_id: it.productId || it.product?.id || null,
+          product_name: String(it.productName || it.product?.name || 'Article'),
+          unit: String(it.unit || it.product?.unit || 'pièce'),
+          unit_price: Math.round(Number(it.unitPrice || 0)),
+          purchase_price_snapshot: Math.round(Number(it.purchasePriceSnapshot ?? it.product?.purchasePrice ?? 0)),
+          quantity: Math.max(1, Math.round(Number(it.quantity || 1))),
+          total_amount: Math.round(Number(it.totalAmount ?? it.lineTotal ?? 0))
+        }));
+        const payloadHash = crypto.createHash('sha256').update(JSON.stringify(op.payload)).digest('hex');
+        const { data: atomicSaleResult, error: atomicSaleError } = await supabaseAdmin.rpc('ferty_sync_sale_atomic', {
+          p_operation_id: opId,
+          p_tenant_id: session.tenantId,
+          p_boutique_id: targetBoutiqueId,
+          p_payload_hash: payloadHash,
+          p_actor_role: session.role,
+          p_sale: saleRow,
+          p_items: itemRows
         });
-        if (saleErr) throw new Error(saleErr.message);
-
-        if (Array.isArray(s.items) && s.items.length > 0) {
-          const itemRows = s.items.map((it: any, idx: number) => ({
-            id: String(it.id || `${saleId}-it-${idx + 1}`),
-            tenant_id: session.tenantId,
-            boutique_id: targetBoutiqueId,
-            sale_id: saleId,
-            product_id: it.productId || it.product?.id || null,
-            product_name: String(it.productName || it.product?.name || 'Article'),
-            unit: String(it.unit || it.product?.unit || 'pièce'),
-            unit_price: Math.round(Number(it.unitPrice || 0)),
-            purchase_price_snapshot: Math.round(Number(it.purchasePriceSnapshot ?? it.product?.purchasePrice ?? 0)),
-            quantity: Math.max(1, Math.round(Number(it.quantity || 1))),
-            total_amount: Math.round(Number(it.totalAmount ?? it.lineTotal ?? 0))
-          }));
-          const { error: itemsErr } = await supabaseAdmin.from('sale_items').upsert(itemRows);
-          if (itemsErr) throw new Error(itemsErr.message);
+        if (atomicSaleError) throw new Error(atomicSaleError.message);
+        for (const item of atomicSaleResult?.updatedProducts || []) {
+          updatedProductsMap.set(String(item.id), Number(item.currentStock));
         }
-
-        // Décrémentation atomique et cumulative des stocks + incrémentation dette (uniquement si nouvelle vente serveur)
-        if (!saleCheck.exists) {
-          for (const [pid, soldQty] of soldQtyByProduct.entries()) {
-            const prodRow = productRowsById.get(pid);
-            if (prodRow) {
-              const currentStock = Math.max(0, Math.round(Number(prodRow.current_stock || 0)));
-              const nextStock = Math.max(0, currentStock - soldQty);
-              const { error: stockErr } = await supabaseAdmin
-                .from('products')
-                .update({ current_stock: nextStock, updated_at: nowIso })
-                .eq('id', pid)
-                .eq('tenant_id', session.tenantId)
-                .eq('boutique_id', targetBoutiqueId);
-              if (stockErr) throw new Error(stockErr.message);
-              updatedProductsMap.set(pid, nextStock);
-            }
-          }
-
-          if (computedBalanceDue > 0 && customerId && custCheck?.exists && custCheck.row) {
-            const currentDebt = Math.max(0, Math.round(Number(custCheck.row.current_debt || 0)));
-            const nextDebt = currentDebt + computedBalanceDue;
-            const { error: debtErr } = await supabaseAdmin
-              .from('customers')
-              .update({ current_debt: nextDebt, updated_at: nowIso })
-              .eq('id', String(customerId))
-              .eq('tenant_id', session.tenantId)
-              .eq('boutique_id', targetBoutiqueId);
-            if (debtErr) throw new Error(debtErr.message);
-            updatedCustomersMap.set(String(customerId), nextDebt);
-          }
+        for (const item of atomicSaleResult?.updatedCustomers || []) {
+          updatedCustomersMap.set(String(item.id), Number(item.currentDebt));
         }
       } else if (op.entityType === 'PRODUCT') {
         const p = op.payload;
@@ -1193,17 +1164,21 @@ export async function syncBatchOperationsInSupabase(
         .update(JSON.stringify(op.payload))
         .digest('hex');
 
-      await supabaseAdmin.from('offline_sync_log').upsert({
-        id: `log-${crypto.createHash('sha256').update(opId).digest('hex').slice(0, 48)}`,
-        tenant_id: session.tenantId,
-        boutique_id: targetBoutiqueId,
-        operation_id: opId,
-        entity_type: String(op.entityType),
-        action: String(op.action || 'CREATE'),
-        payload_hash: payloadHash,
-        processed_at: new Date().toISOString(),
-        success: true
-      });
+      if (op.entityType !== 'SALE') {
+        const payloadHash = crypto.createHash('sha256').update(JSON.stringify(op.payload)).digest('hex');
+        const { error: logError } = await supabaseAdmin.from('offline_sync_log').upsert({
+          id: `log-${crypto.createHash('sha256').update(opId).digest('hex').slice(0, 48)}`,
+          tenant_id: session.tenantId,
+          boutique_id: targetBoutiqueId,
+          operation_id: opId,
+          entity_type: String(op.entityType),
+          action: String(op.action || 'CREATE'),
+          payload_hash: payloadHash,
+          processed_at: new Date().toISOString(),
+          success: true
+        });
+        if (logError) throw new Error(logError.message);
+      }
 
       results.push({ id: opId, status: 'SYNCED' });
     } catch (err: any) {

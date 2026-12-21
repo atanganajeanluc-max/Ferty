@@ -248,6 +248,18 @@ assert(canAccessWorkspace('CASHIER', 'ADMIN') === false, '29. Un caissier ne peu
 assert(canAccessWorkspace('CASHIER', 'SELLER') === true, '30. Un caissier a accès à son terminal de vente');
 assert(canAccessWorkspace('OWNER', 'ADMIN') === false, '31. Le propriétaire d’une boutique ne peut pas administrer les autres boutiques');
 
+// 8. Régressions statiques sur les chemins transactionnels de production
+console.log('\n--- BLOC 8 : Transactions PostgreSQL & Synchronisation Offline ---');
+const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+const syncSource = fs.readFileSync(path.resolve(process.cwd(), 'src/services/supabaseServer.ts'), 'utf8');
+const paymentMigration = fs.readFileSync(path.resolve(process.cwd(), 'migrations/003_atomic_subscription_payments.sql'), 'utf8');
+const saleMigration = fs.readFileSync(path.resolve(process.cwd(), 'migrations/004_atomic_offline_sales.sql'), 'utf8');
+assert(serverSource.includes("rpc('ferty_activate_subscription_from_webhook'") && serverSource.includes("rpc('ferty_verify_pending_subscription_payment'"), '32. Les routes paiement appellent les RPC transactionnels');
+assert(paymentMigration.includes('UNIQUE') || paymentMigration.includes('ON CONFLICT (transaction_reference)'), '33. La migration paiement protège les références contre le rejeu durable');
+assert(syncSource.includes("rpc('ferty_sync_sale_atomic'"), '34. La synchronisation des ventes utilise le RPC atomique');
+assert(saleMigration.includes('pg_advisory_xact_lock') && saleMigration.includes('offline_sync_log'), '35. Le RPC vente sérialise les identifiants et persiste le journal dans la transaction');
+assert(saleMigration.includes('SECURITY DEFINER') && saleMigration.includes('FOR UPDATE'), '36. Le RPC vente verrouille les enregistrements sensibles dans un contexte serveur restreint');
+
 console.log('\n================================================================');
 console.log(`RÉSULTAT DES TESTS : ${passed} RÉUSSIS, ${failed} ÉCHECS`);
 console.log('================================================================');
