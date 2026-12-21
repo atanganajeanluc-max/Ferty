@@ -747,29 +747,47 @@ export async function syncBatchOperationsInSupabase(
     const opId = String(op.id);
     const targetBoutiqueId = String(op.payload.boutiqueId || session.boutiqueId);
 
+    // Cashiers may submit new sales only. Product, customer, stock, expense,
+    // settings and other administrative mutations require an owner/admin.
+    if (session.role === 'CASHIER' && !['SALE', 'DEBT_PAYMENT'].includes(op.entityType)) {
+      results.push({ id: opId, status: 'FAILED', error: 'Droit insuffisant : cette opération est réservée au propriétaire.' });
+      continue;
+    }
+
     if (!isBoutiqueAllowed(targetBoutiqueId)) {
       results.push({ id: opId, status: 'FAILED', error: 'Accès boutique interdit.' });
       continue;
     }
 
-    // Idempotence durable via offline_sync_log
-    const { data: existingLog } = await supabaseAdmin
+    // Idempotence durable via offline_sync_log. Never acknowledge a reused
+    // operation ID with a different payload, and fail closed on lookup errors.
+    const incomingPayloadHash = crypto.createHash('sha256').update(JSON.stringify(op.payload)).digest('hex');
+    const { data: existingLog, error: existingLogError } = await supabaseAdmin
       .from('offline_sync_log')
-      .select('id, tenant_id, boutique_id, success')
+      .select('id, tenant_id, boutique_id, success, payload_hash, action, entity_type')
       .eq('operation_id', opId)
       .maybeSingle();
+    if (existingLogError) throw new Error(`Impossible de vérifier l'idempotence: ${existingLogError.message}`);
 
     if (existingLog) {
       if (existingLog.tenant_id !== session.tenantId || existingLog.boutique_id !== targetBoutiqueId) {
         results.push({ id: opId, status: 'FAILED', error: 'Conflit identifiant opération inter-boutique.' });
-      } else if (existingLog.success) {
-        results.push({ id: opId, status: 'SYNCED' });
+        continue;
       }
-      if (
-        existingLog.tenant_id !== session.tenantId ||
-        existingLog.boutique_id !== targetBoutiqueId ||
-        existingLog.success
-      ) {
+      if (existingLog.entity_type !== String(op.entityType)) {
+        results.push({ id: opId, status: 'FAILED', error: 'Identifiant opération déjà utilisé pour un autre type de donnée.' });
+        continue;
+      }
+      if (existingLog.action !== String(op.action || 'CREATE')) {
+        results.push({ id: opId, status: 'FAILED', error: 'Identifiant opération déjà utilisé avec une action différente.' });
+        continue;
+      }
+      if (existingLog.payload_hash !== incomingPayloadHash) {
+        results.push({ id: opId, status: 'FAILED', error: 'Identifiant opération déjà utilisé avec un contenu différent.' });
+        continue;
+      }
+      if (existingLog.success) {
+        results.push({ id: opId, status: 'SYNCED' });
         continue;
       }
     }
@@ -794,6 +812,10 @@ export async function syncBatchOperationsInSupabase(
         );
         if (saleCheck.forbidden) {
           results.push({ id: opId, status: 'FAILED', error: 'Accès inter-boutique refusé sur cette vente.' });
+          continue;
+        }
+        if (session.role === 'CASHIER' && saleCheck.exists) {
+          results.push({ id: opId, status: 'FAILED', error: 'Un caissier ne peut pas modifier une vente déjà synchronisée.' });
           continue;
         }
 
@@ -834,6 +856,10 @@ export async function syncBatchOperationsInSupabase(
               itemOwnershipError = 'Accès inter-boutique refusé sur une ligne de vente.';
               break;
             }
+            if (session.role === 'CASHIER' && itemCheck.exists) {
+              itemOwnershipError = 'Un caissier ne peut pas modifier une ligne de vente déjà enregistrée.';
+              break;
+            }
 
             const pid = it.productId || it.product?.id || null;
             if (pid) {
@@ -870,11 +896,8 @@ export async function syncBatchOperationsInSupabase(
         const computedBalanceDue = Math.round(
           Number(s.balanceDue ?? (s.paymentMethod === 'CREDIT' ? s.finalTotal || 0 : 0))
         );
-
-        const { error: saleErr } = await supabaseAdmin.from('sales').upsert({
+        const saleRow = {
           id: saleId,
-          tenant_id: session.tenantId,
-          boutique_id: targetBoutiqueId,
           sale_number: String(s.saleNumber || saleId),
           customer_id: customerId,
           customer_name: s.customerName || s.customer?.name || 'Client comptoir',
@@ -894,297 +917,56 @@ export async function syncBatchOperationsInSupabase(
           cashier_role: s.cashierRole || null,
           offline_created: Boolean(s.offlineCreated),
           local_confirmed_at: s.localConfirmedAt ? new Date(s.localConfirmedAt).toISOString() : nowIso,
-          sync_status: 'SYNCED',
-          synced_at: nowIso,
           created_at: s.createdAt ? new Date(s.createdAt).toISOString() : nowIso
+        };
+        const itemRows = (Array.isArray(s.items) ? s.items : []).map((it: any, idx: number) => ({
+          id: String(it.id || `${saleId}-it-${idx + 1}`),
+          product_id: it.productId || it.product?.id || null,
+          product_name: String(it.productName || it.product?.name || 'Article'),
+          unit: String(it.unit || it.product?.unit || 'pièce'),
+          unit_price: Math.round(Number(it.unitPrice || 0)),
+          purchase_price_snapshot: Math.round(Number(it.purchasePriceSnapshot ?? it.product?.purchasePrice ?? 0)),
+          quantity: Math.max(1, Math.round(Number(it.quantity || 1))),
+          total_amount: Math.round(Number(it.totalAmount ?? it.lineTotal ?? 0))
+        }));
+        const payloadHash = crypto.createHash('sha256').update(JSON.stringify(op.payload)).digest('hex');
+        const { data: atomicSaleResult, error: atomicSaleError } = await supabaseAdmin.rpc('ferty_sync_sale_atomic', {
+          p_operation_id: opId,
+          p_tenant_id: session.tenantId,
+          p_boutique_id: targetBoutiqueId,
+          p_payload_hash: payloadHash,
+          p_actor_role: session.role,
+          p_sale: saleRow,
+          p_items: itemRows
         });
-        if (saleErr) throw new Error(saleErr.message);
-
-        if (Array.isArray(s.items) && s.items.length > 0) {
-          const itemRows = s.items.map((it: any, idx: number) => ({
-            id: String(it.id || `${saleId}-it-${idx + 1}`),
-            tenant_id: session.tenantId,
-            boutique_id: targetBoutiqueId,
-            sale_id: saleId,
-            product_id: it.productId || it.product?.id || null,
-            product_name: String(it.productName || it.product?.name || 'Article'),
-            unit: String(it.unit || it.product?.unit || 'pièce'),
-            unit_price: Math.round(Number(it.unitPrice || 0)),
-            purchase_price_snapshot: Math.round(Number(it.purchasePriceSnapshot ?? it.product?.purchasePrice ?? 0)),
-            quantity: Math.max(1, Math.round(Number(it.quantity || 1))),
-            total_amount: Math.round(Number(it.totalAmount ?? it.lineTotal ?? 0))
-          }));
-          const { error: itemsErr } = await supabaseAdmin.from('sale_items').upsert(itemRows);
-          if (itemsErr) throw new Error(itemsErr.message);
+        if (atomicSaleError) throw new Error(atomicSaleError.message);
+        for (const item of atomicSaleResult?.updatedProducts || []) {
+          updatedProductsMap.set(String(item.id), Number(item.currentStock));
         }
-
-        // Décrémentation atomique et cumulative des stocks + incrémentation dette (uniquement si nouvelle vente serveur)
-        if (!saleCheck.exists) {
-          for (const [pid, soldQty] of soldQtyByProduct.entries()) {
-            const prodRow = productRowsById.get(pid);
-            if (prodRow) {
-              const currentStock = Math.max(0, Math.round(Number(prodRow.current_stock || 0)));
-              const nextStock = Math.max(0, currentStock - soldQty);
-              const { error: stockErr } = await supabaseAdmin
-                .from('products')
-                .update({ current_stock: nextStock, updated_at: nowIso })
-                .eq('id', pid)
-                .eq('tenant_id', session.tenantId)
-                .eq('boutique_id', targetBoutiqueId);
-              if (stockErr) throw new Error(stockErr.message);
-              updatedProductsMap.set(pid, nextStock);
-            }
-          }
-
-          if (computedBalanceDue > 0 && customerId && custCheck?.exists && custCheck.row) {
-            const currentDebt = Math.max(0, Math.round(Number(custCheck.row.current_debt || 0)));
-            const nextDebt = currentDebt + computedBalanceDue;
-            const { error: debtErr } = await supabaseAdmin
-              .from('customers')
-              .update({ current_debt: nextDebt, updated_at: nowIso })
-              .eq('id', String(customerId))
-              .eq('tenant_id', session.tenantId)
-              .eq('boutique_id', targetBoutiqueId);
-            if (debtErr) throw new Error(debtErr.message);
-            updatedCustomersMap.set(String(customerId), nextDebt);
-          }
+        for (const item of atomicSaleResult?.updatedCustomers || []) {
+          updatedCustomersMap.set(String(item.id), Number(item.currentDebt));
         }
-      } else if (op.entityType === 'PRODUCT') {
-        const p = op.payload;
-        const prodId = String(p.id);
-        const prodCheck = await checkSupabaseRowOwnership(
-          supabaseAdmin,
-          'products',
-          'id',
-          prodId,
-          session.tenantId,
-          targetBoutiqueId
-        );
-        if (prodCheck.forbidden) {
-          results.push({ id: opId, status: 'FAILED', error: 'Accès inter-boutique refusé sur ce produit.' });
-          continue;
-        }
-
-        let nextStock: number;
-        if (!prodCheck.exists) {
-          nextStock = Math.max(0, Math.round(Number(p.currentStock || 0)));
-        } else if (typeof p.stockDelta === 'number' && Number.isFinite(p.stockDelta)) {
-          nextStock = Math.max(
-            0,
-            Math.round(Number(prodCheck.row.current_stock || 0)) + Math.round(p.stockDelta)
-          );
-        } else {
-          // Ne jamais écraser le stock serveur lors d'une simple mise à jour de fiche produit
-          nextStock = Math.max(0, Math.round(Number(prodCheck.row.current_stock || 0)));
-        }
-
-        const { error: prodErr } = await supabaseAdmin.from('products').upsert({
-          id: prodId,
-          tenant_id: session.tenantId,
-          boutique_id: targetBoutiqueId,
-          name: String(p.name),
-          barcode: p.barcode || null,
-          sku: p.sku || null,
-          category: String(p.category || 'Divers'),
-          unit: String(p.unit || 'pièce'),
-          purchase_price: Math.max(0, Math.round(Number(p.purchasePrice || 0))),
-          selling_price: Math.max(0, Math.round(Number(p.sellingPrice || 0))),
-          wholesale_price: p.wholesalePrice !== undefined ? Math.max(0, Math.round(Number(p.wholesalePrice))) : null,
-          min_stock_quantity: Math.round(Number(p.minStockQuantity || 0)),
-          current_stock: nextStock,
-          is_archived: Boolean(p.isArchived),
-          updated_at: new Date(p.updatedAt || Date.now()).toISOString()
+      } else if (['PRODUCT', 'CUSTOMER', 'DEBT_PAYMENT', 'EXPENSE', 'SETTINGS'].includes(op.entityType)) {
+        const { data: atomicEntityResult, error: atomicEntityError } = await supabaseAdmin.rpc('ferty_sync_entity_atomic', {
+          p_operation_id: opId,
+          p_tenant_id: session.tenantId,
+          p_boutique_id: targetBoutiqueId,
+          p_payload_hash: incomingPayloadHash,
+          p_actor_role: session.role,
+          p_entity_type: op.entityType,
+          p_action: op.action || 'CREATE',
+          p_payload: op.payload
         });
-        if (prodErr) throw new Error(prodErr.message);
-        updatedProductsMap.set(prodId, nextStock);
-      } else if (op.entityType === 'CUSTOMER') {
-        const c = op.payload;
-        const custId = String(c.id);
-        const custCheck = await checkSupabaseRowOwnership(
-          supabaseAdmin,
-          'customers',
-          'id',
-          custId,
-          session.tenantId,
-          targetBoutiqueId
-        );
-        if (custCheck.forbidden) {
-          results.push({ id: opId, status: 'FAILED', error: 'Accès inter-boutique refusé sur ce client.' });
-          continue;
-        }
-
-        const nextDebt = custCheck.exists
-          ? Math.max(0, Math.round(Number(custCheck.row.current_debt || 0)))
-          : Math.max(0, Math.round(Number(c.currentDebt || 0)));
-
-        const { error: custErr } = await supabaseAdmin.from('customers').upsert({
-          id: custId,
-          tenant_id: session.tenantId,
-          boutique_id: targetBoutiqueId,
-          name: String(c.name),
-          phone: String(c.phone || ''),
-          address: String(c.address || ''),
-          credit_limit: Math.max(0, Math.round(Number(c.creditLimit || 0))),
-          current_debt: nextDebt,
-          updated_at: new Date().toISOString()
-        });
-        if (custErr) throw new Error(custErr.message);
-        updatedCustomersMap.set(custId, nextDebt);
-      } else if (op.entityType === 'DEBT_PAYMENT') {
-        const dp = op.payload;
-        const dpId = String(dp.id);
-        const dpCheck = await checkSupabaseRowOwnership(
-          supabaseAdmin,
-          'debt_payments',
-          'id',
-          dpId,
-          session.tenantId,
-          targetBoutiqueId
-        );
-        if (dpCheck.forbidden) {
-          results.push({ id: opId, status: 'FAILED', error: 'Accès inter-boutique refusé sur ce paiement de dette.' });
-          continue;
-        }
-
-        const custCheck = await checkSupabaseRowOwnership(
-          supabaseAdmin,
-          'customers',
-          'id',
-          String(dp.customerId),
-          session.tenantId,
-          targetBoutiqueId
-        );
-        if (custCheck.forbidden || !custCheck.exists) {
-          results.push({
-            id: opId,
-            status: 'FAILED',
-            error: custCheck.forbidden
-              ? 'Accès inter-boutique refusé sur le client du remboursement.'
-              : 'Client introuvable pour ce remboursement.'
-          });
-          continue;
-        }
-
-        if (dp.saleId) {
-          const saleCheck = await checkSupabaseRowOwnership(
-            supabaseAdmin,
-            'sales',
-            'id',
-            String(dp.saleId),
-            session.tenantId,
-            targetBoutiqueId
-          );
-          if (saleCheck.forbidden) {
-            results.push({ id: opId, status: 'FAILED', error: 'Accès inter-boutique refusé sur la vente liée.' });
-            continue;
-          }
-        }
-
-        const payAmount = Math.max(1, Math.round(Number(dp.amount || 0)));
-        const { error: dpErr } = await supabaseAdmin.from('debt_payments').upsert({
-          id: dpId,
-          tenant_id: session.tenantId,
-          boutique_id: targetBoutiqueId,
-          customer_id: String(dp.customerId),
-          sale_id: dp.saleId || null,
-          amount: payAmount,
-          payment_method: String(dp.paymentMethod || 'CASH'),
-          recorded_by: String(dp.recordedBy || 'Caisse'),
-          created_at: new Date(dp.createdAt || Date.now()).toISOString()
-        });
-        if (dpErr) throw new Error(dpErr.message);
-
-        if (!dpCheck.exists && custCheck.row) {
-          const currentDebt = Math.max(0, Math.round(Number(custCheck.row.current_debt || 0)));
-          const nextDebt = Math.max(0, currentDebt - payAmount);
-          const { error: updDebtErr } = await supabaseAdmin
-            .from('customers')
-            .update({
-              current_debt: nextDebt,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', String(dp.customerId))
-            .eq('tenant_id', session.tenantId)
-            .eq('boutique_id', targetBoutiqueId);
-          if (updDebtErr) throw new Error(updDebtErr.message);
-          updatedCustomersMap.set(String(dp.customerId), nextDebt);
-        }
-      } else if (op.entityType === 'EXPENSE') {
-        const e = op.payload;
-        const expId = String(e.id);
-        const expCheck = await checkSupabaseRowOwnership(
-          supabaseAdmin,
-          'expenses',
-          'id',
-          expId,
-          session.tenantId,
-          targetBoutiqueId
-        );
-        if (expCheck.forbidden) {
-          results.push({ id: opId, status: 'FAILED', error: 'Accès inter-boutique refusé sur cette dépense.' });
-          continue;
-        }
-        const { error: expErr } = await supabaseAdmin.from('expenses').upsert({
-          id: expId,
-          tenant_id: session.tenantId,
-          boutique_id: targetBoutiqueId,
-          category: String(e.category || 'Divers'),
-          description: String(e.description || ''),
-          amount: Math.max(0, Math.round(Number(e.amount || 0))),
-          payment_method: String(e.paymentMethod || 'CASH'),
-          cashier_name: String(e.cashierName || 'Caisse'),
-          created_at: new Date(e.createdAt || Date.now()).toISOString()
-        });
-        if (expErr) throw new Error(expErr.message);
-      } else if (op.entityType === 'SETTINGS') {
-        const st = op.payload;
-        const stCheck = await checkSupabaseRowOwnership(
-          supabaseAdmin,
-          'store_settings',
-          'boutique_id',
-          targetBoutiqueId,
-          session.tenantId,
-          targetBoutiqueId
-        );
-        if (stCheck.forbidden) {
-          results.push({ id: opId, status: 'FAILED', error: 'Accès inter-boutique refusé sur ces paramètres.' });
-          continue;
-        }
-        const { error: stErr } = await supabaseAdmin.from('store_settings').upsert({
-          boutique_id: targetBoutiqueId,
-          tenant_id: session.tenantId,
-          store_name: String(st.storeName || 'FERTY Commerce'),
-          slogan: String(st.slogan || ''),
-          city: String(st.city || 'Yaoundé'),
-          phone: String(st.phone || ''),
-          tax_rate_percent: Number(st.taxRatePercent || 0),
-          currency: String(st.currency || 'FCFA'),
-          receipt_header: String(st.receiptHeader || ''),
-          receipt_footer: String(st.receiptFooter || ''),
-          updated_at: new Date().toISOString()
-        });
-        if (stErr) throw new Error(stErr.message);
+        if (atomicEntityError) throw new Error(atomicEntityError.message);
+        for (const item of atomicEntityResult?.updatedProducts || []) updatedProductsMap.set(String(item.id), Number(item.currentStock));
+        for (const item of atomicEntityResult?.updatedCustomers || []) updatedCustomersMap.set(String(item.id), Number(item.currentDebt));
       } else {
         results.push({ id: opId, status: 'FAILED', error: `Type non supporté: ${op.entityType}` });
         continue;
       }
 
-      const payloadHash = crypto
-        .createHash('sha256')
-        .update(JSON.stringify(op.payload))
-        .digest('hex');
-
-      await supabaseAdmin.from('offline_sync_log').upsert({
-        id: `log-${crypto.createHash('sha256').update(opId).digest('hex').slice(0, 48)}`,
-        tenant_id: session.tenantId,
-        boutique_id: targetBoutiqueId,
-        operation_id: opId,
-        entity_type: String(op.entityType),
-        action: String(op.action || 'CREATE'),
-        payload_hash: payloadHash,
-        processed_at: new Date().toISOString(),
-        success: true
-      });
+      // SALE and all supported non-sale entities write their idempotency log
+      // inside their PostgreSQL RPC transaction; never acknowledge separately.
 
       results.push({ id: opId, status: 'SYNCED' });
     } catch (err: any) {

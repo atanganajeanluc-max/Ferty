@@ -904,6 +904,34 @@ app.post('/api/subscription/confirm', (req, res) => {
     });
   }
 
+  if (process.env.NODE_ENV === 'production') {
+    const phoneNumber = String(req.body.phoneNumber || '').trim();
+    if (!tenantId || !phoneNumber || !['MTN_MOMO', 'ORANGE_MONEY'].includes(String(operator))) {
+      return res.status(400).json({ error: 'tenantId, phoneNumber et opérateur Mobile Money valides sont obligatoires.' });
+    }
+    try {
+      const { data, error } = await getSupabaseAdmin().rpc('ferty_activate_subscription_from_webhook', {
+        p_transaction_reference: String(transactionReference),
+        p_tenant_id: String(tenantId),
+        p_plan_id: String(planId),
+        p_operator: String(operator),
+        p_phone_number: phoneNumber,
+        p_amount_fcfa: Math.round(Number(amountFCFA))
+      });
+      if (error) {
+        const duplicate = /duplicate|already processed|unique/i.test(error.message || '');
+        return res.status(duplicate ? 409 : 503).json({
+          success: false,
+          status: duplicate ? 'DUPLICATE' : 'PENDING_VERIFICATION',
+          error: duplicate ? 'Transaction déjà traitée.' : 'Paiement reçu mais activation non confirmée. Réessayer ou contacter le support.'
+        });
+      }
+      return res.json({ success: true, status: 'ACTIVE', transactionReference, subscription: data });
+    } catch (err: any) {
+      return res.status(503).json({ success: false, status: 'PENDING_VERIFICATION', error: 'Échec de la transaction Supabase. Aucun abonnement activé.' });
+    }
+  }
+
   processedPaymentRefs.add(transactionReference);
 
   // Mise à jour de l'abonnement (hors production uniquement si store de test)
@@ -931,7 +959,7 @@ app.post('/api/subscription/confirm', (req, res) => {
 });
 
 // Validation manuelle par un administrateur autorisé
-app.post('/api/admin/payments/:id/verify', authenticate, (req, res) => {
+app.post('/api/admin/payments/:id/verify', authenticate, async (req, res) => {
   const session = (req as any).user as Session;
   if (session.role !== 'FERTY_ADMIN') {
     return res.status(403).json({ error: 'Action réservée aux administrateurs de la plateforme.' });
@@ -948,6 +976,27 @@ app.post('/api/admin/payments/:id/verify', authenticate, (req, res) => {
     return res.status(503).json({
       error: 'Base de données Supabase indisponible en production. Aucune écriture locale autorisée.'
     });
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    if (!tenantId || !planId || !FERTY_PLANS[planId as PlanId]) {
+      return res.status(400).json({ error: 'tenantId et planId valides sont obligatoires pour la validation manuelle.' });
+    }
+    try {
+      const { data, error } = await getSupabaseAdmin().rpc('ferty_verify_pending_subscription_payment', {
+        p_transaction_reference: String(txRef),
+        p_tenant_id: String(tenantId),
+        p_plan_id: String(planId),
+        p_verified_by: String(session.username)
+      });
+      if (error) {
+        const duplicate = /already confirmed|not pending|duplicate/i.test(error.message || '');
+        return res.status(duplicate ? 409 : 503).json({ success: false, status: duplicate ? 'DUPLICATE' : 'PENDING_VERIFICATION', error: 'Validation non confirmée : ' + error.message });
+      }
+      return res.json({ success: true, status: 'ACTIVE', verifiedBy: session.username, verifiedAt: Date.now(), subscription: data });
+    } catch (err: any) {
+      return res.status(503).json({ success: false, status: 'PENDING_VERIFICATION', error: 'Échec de la transaction Supabase. Aucun abonnement activé.' });
+    }
   }
 
   processedPaymentRefs.add(txRef);
