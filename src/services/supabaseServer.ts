@@ -764,7 +764,7 @@ export async function syncBatchOperationsInSupabase(
     const incomingPayloadHash = crypto.createHash('sha256').update(JSON.stringify(op.payload)).digest('hex');
     const { data: existingLog, error: existingLogError } = await supabaseAdmin
       .from('offline_sync_log')
-      .select('id, tenant_id, boutique_id, success, payload_hash, action')
+      .select('id, tenant_id, boutique_id, success, payload_hash, action, entity_type')
       .eq('operation_id', opId)
       .maybeSingle();
     if (existingLogError) throw new Error(`Impossible de vérifier l'idempotence: ${existingLogError.message}`);
@@ -772,6 +772,10 @@ export async function syncBatchOperationsInSupabase(
     if (existingLog) {
       if (existingLog.tenant_id !== session.tenantId || existingLog.boutique_id !== targetBoutiqueId) {
         results.push({ id: opId, status: 'FAILED', error: 'Conflit identifiant opération inter-boutique.' });
+        continue;
+      }
+      if (existingLog.entity_type !== String(op.entityType)) {
+        results.push({ id: opId, status: 'FAILED', error: 'Identifiant opération déjà utilisé pour un autre type de donnée.' });
         continue;
       }
       if (existingLog.action !== String(op.action || 'CREATE')) {

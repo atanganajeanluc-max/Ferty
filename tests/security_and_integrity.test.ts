@@ -262,6 +262,7 @@ assert(saleMigration.includes('pg_advisory_xact_lock') && saleMigration.includes
 assert(saleMigration.includes('SECURITY DEFINER') && saleMigration.includes('FOR UPDATE'), '36. Le RPC vente verrouille les enregistrements sensibles dans un contexte serveur restreint');
 
 assert(syncSource.includes("rpc('ferty_sync_entity_atomic'"), '37. Les cinq autres entités passent par une RPC atomique');
+assert(syncSource.includes('entity_type') && syncSource.includes('existingLog.entity_type'), '42. Un identifiant de synchronisation ne peut pas être réutilisé pour une autre entité');
 assert(entityMigration.includes('pg_advisory_xact_lock') && entityMigration.includes('offline_sync_log'), '38. Les opérations hors vente verrouillent et journalisent dans la même transaction');
 assert(entityMigration.includes("p_action,'') NOT IN ('CREATE','UPDATE')"), '39. Les actions non prises en charge, notamment DELETE, sont refusées explicitement');
 assert(entityMigration.includes('v_log.action<>p_action'), '40. Une réutilisation d’identifiant avec une action différente est rejetée');
