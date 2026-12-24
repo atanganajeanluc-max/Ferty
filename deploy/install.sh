@@ -17,7 +17,9 @@ curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
 apt-get install -y nodejs
 
 # 3. Pare-feu : SSH, HTTP, HTTPS seulement
-ufw allow OpenSSH && ufw allow 'Nginx Full' && ufw --force enable
+SSHP=$(ss -tlnp 2>/dev/null | awk '/sshd/ {n=split($4,a,":"); print a[n]}' | sort -u | head -1)
+ufw allow "${SSHP:-22}/tcp"; ufw allow 22022/tcp; ufw allow 22/tcp
+ufw allow 'Nginx Full' && ufw --force enable
 
 # 4. Code
 id ferty >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin ferty
